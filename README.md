@@ -110,3 +110,7 @@ electron test/scan-test.js [対象フォルダ]
 
 - ローカルの自分のファイルだけを開く前提のツールのため、メインウィンドウは `webSecurity:false`（プレビューで `file://` の画像／フォントを読むため）。
 - 対象はあくまで「静的なスライドHTML」。凝ったJSアニメーションを含むスライドは、静止状態でのサムネイル化になります。
+
+## ライセンス
+
+[MIT License](LICENSE) © 2026 tobisako
