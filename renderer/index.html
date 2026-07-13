@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GJ Slide Composer</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="topbar">
+  <div class="brand">GJ&nbsp;Slide&nbsp;Composer</div>
+  <button id="btnRoot" class="btn primary">📁 フォルダを選択</button>
+  <button id="btnRescan" class="btn ghost" disabled>再スキャン</button>
+  <span id="rootPath" class="rootpath" title=""></span>
+  <div id="progress" class="progress off"><div class="progress-bar"><i id="progressFill"></i></div><span id="progressTxt"></span></div>
+  <div id="status" class="status"></div>
+</header>
+
+<main id="layout">
+  <!-- LEFT/MAIN: thumbnail grid -->
+  <section id="pane-grid" class="pane grow">
+    <div class="pane-head">
+      <span>スライド一覧</span>
+      <span id="gridSummary" class="badge hidden">0</span>
+      <div class="grid-filterbox">
+        <input id="gridFilter" type="text" placeholder="ファイル名・見出しで絞り込み…" disabled>
+      </div>
+      <span class="hint">カードをドラッグ → 右のトレイへ（ダブルクリック / ＋ でも追加）</span>
+    </div>
+    <div id="grid" class="grid">
+      <div class="empty" id="gridEmpty">
+        <div class="empty-icon">🖼️</div>
+        <div class="empty-title">フォルダを選択してください</div>
+        <div class="empty-sub">選んだフォルダ以下を再帰的にスキャンし、スライドHTMLをサムネイル表示します。</div>
+        <button id="btnRootBig" class="btn primary big">📁 フォルダを選択</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="resizer" data-target="pane-tray"></div>
+
+  <!-- RIGHT: output tray -->
+  <section id="pane-tray" class="pane">
+    <div class="pane-head">
+      <span>出力トレイ</span>
+      <span id="trayCount" class="badge">0</span>
+    </div>
+    <div class="tray-titlebox">
+      <input id="deckTitle" type="text" placeholder="出力デッキのタイトル" value="まとめスライド">
+    </div>
+    <div id="tray" class="tray">
+      <div class="tray-empty" id="trayEmpty">ここにスライドをドラッグ&amp;ドロップ</div>
+    </div>
+    <div class="tray-actions">
+      <button id="btnClear" class="btn ghost">全消去</button>
+      <button id="btnExport" class="btn primary" disabled>1つのHTMLに出力</button>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast"></div>
+
+<div id="modal" class="modal hidden">
+  <div class="modal-card">
+    <div class="modal-icon" id="modalIcon">✅</div>
+    <div class="modal-title" id="modalTitle">出力が完了しました</div>
+    <div class="modal-name" id="modalName"></div>
+    <div class="modal-path" id="modalPath"></div>
+    <div class="modal-actions" id="modalActions"></div>
+  </div>
+</div>
+
+<script src="../slidedoc.js"></script>
+<script src="renderer.js"></script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+# dependencies / build
+node_modules/
+dist/
+out/
+*.asar
+
+# logs & temp
+*.log
+.DS_Store
+Thumbs.db
+
+# editor
+.vscode/
+.idea/
+
+# app output
+*.local.html
