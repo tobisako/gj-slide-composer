@@ -134,6 +134,9 @@ async function detectFile(absPath) {
     res.name = path.basename(absPath);
     res.baseHref = url.pathToFileURL(path.dirname(absPath) + path.sep).toString();
     res.fit = res.mode !== 'page';
+    // sidecar md with the same basename = background notes for this deck
+    const md = absPath.replace(/\.html?$/i, '.md');
+    res.sidecarMd = (md !== absPath && fs.existsSync(md)) ? md : null;
   } else if (res) {
     res.file = absPath;
     res.name = path.basename(absPath);

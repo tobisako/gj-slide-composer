@@ -17,7 +17,23 @@
 </header>
 
 <main id="layout">
-  <!-- LEFT/MAIN: thumbnail grid -->
+  <!-- LEFT: folder tree of the scanned root -->
+  <section id="pane-tree" class="pane">
+    <div class="pane-head">
+      <span>フォルダ</span>
+      <span id="treeCount" class="badge hidden">0</span>
+      <label class="chk" title="オンなら選んだフォルダ配下（サブフォルダ含む）を全部表示。オフならそのフォルダ直下のデッキだけ">
+        <input type="checkbox" id="treeDeep" checked> フォルダ以下を一覧表示
+      </label>
+    </div>
+    <div id="tree" class="tree">
+      <div class="empty-sub tree-note">フォルダを選択すると、配下のフォルダがここに並びます。</div>
+    </div>
+  </section>
+
+  <div class="resizer" data-target="pane-tree" data-side="left" data-min="150" data-max="560"></div>
+
+  <!-- CENTER/MAIN: thumbnail grid -->
   <section id="pane-grid" class="pane grow">
     <div class="pane-head">
       <span>スライド一覧</span>
@@ -37,7 +53,7 @@
     </div>
   </section>
 
-  <div class="resizer" data-target="pane-tray"></div>
+  <div class="resizer" data-target="pane-tray" data-side="right" data-min="240" data-max="680"></div>
 
   <!-- RIGHT: output tray -->
   <section id="pane-tray" class="pane">
@@ -70,7 +86,63 @@
   </div>
 </div>
 
+<!-- enlarged slide view: element selection + AI edit + history/undo -->
+<div id="lightbox" class="lightbox hidden">
+  <div class="lb-head">
+    <div class="lb-title" id="lbTitle"></div>
+    <div class="lb-hint" id="lbHint"></div>
+    <button class="btn ghost" id="lbClose">✕ 閉じる</button>
+  </div>
+  <div class="lb-body">
+    <aside class="lb-rail" id="lbRail">
+      <div class="lb-rail-title">変更履歴 <span id="lbHistCount" class="badge">0</span></div>
+      <div class="lb-rail-list" id="lbRailList"></div>
+    </aside>
+    <div class="lb-rz" data-lbtarget="lbRail" data-side="left" title="ドラッグで幅を変更"></div>
+    <div class="lb-stage" id="lbStage">
+      <div class="lb-wrap" id="lbWrap"></div>
+      <div class="lb-prevbar hidden" id="lbPrevBar"></div>
+      <!-- design catalog: floats over the slide, slide stays visible for live preview -->
+      <div class="lb-designbar hidden" id="lbDesignBar"></div>
+      <div class="lb-designs hidden" id="lbDesigns">
+        <div class="dsg-head">
+          <span class="dsg-title">デザイン一覧</span>
+          <input id="dsgFilter" type="text" placeholder="デザイン名で絞り込み…">
+          <span class="dsg-tabs" id="dsgTabs"></span>
+          <button class="btn small" id="dsgToggle">▼ 一覧を隠す</button>
+        </div>
+        <div class="dsg-grid" id="dsgGrid"></div>
+        <div class="dsg-foot" id="dsgFoot"></div>
+      </div>
+    </div>
+    <div class="lb-rz" data-lbtarget="lbSide" data-side="right" title="ドラッグで幅を変更"></div>
+    <aside class="lb-side" id="lbSide">
+      <div class="lb-side-sec" id="lbPanelSec">
+        <div class="lb-side-title">AI編集</div>
+        <div id="lbPanel" class="lb-panel"></div>
+      </div>
+      <div class="lb-side-sec grow" id="lbLogSec">
+        <div class="lb-side-title">
+          実行ログ
+          <span class="lb-title-act">
+            <span id="lbLogSpin" class="lb-spin hidden"></span>
+            <span id="lbLogElapsed" class="lb-elapsed"></span>
+            <button id="lbLogStop" class="btn small hidden">⏹ 中止</button>
+            <button id="lbLogClear" class="btn small">消去</button>
+          </span>
+        </div>
+        <div id="lbLog" class="lb-log"></div>
+      </div>
+    </aside>
+  </div>
+</div>
+<div id="ctxMenu" class="ctxmenu hidden"></div>
+<div id="ctxSub" class="ctxmenu hidden"></div>
+
 <script src="../slidedoc.js"></script>
+<script src="../designs-data.js"></script>
+<script src="../designs.js"></script>
+<script src="../decos.js"></script>
 <script src="renderer.js"></script>
 </body>
 </html>
