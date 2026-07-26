@@ -64,19 +64,36 @@ const OVERLAY = `(() => {
     border-radius:50%;background:rgba(255,255,255,.92);box-shadow:0 0 0 2px rgba(0,0,0,.55),0 4px 14px rgba(0,0,0,.5);
     opacity:0;transition:left .42s cubic-bezier(.4,.1,.2,1),top .42s cubic-bezier(.4,.1,.2,1),opacity .2s;pointer-events:none}
   #gjdemo-ptr.on{opacity:1}
+  #gjdemo-ghost{position:fixed;z-index:2147483000;opacity:0;pointer-events:none;transition:opacity .18s;
+    background:rgba(16,20,28,.96);border:2px solid #19d359;border-radius:10px;padding:0;overflow:hidden;
+    font:600 12px/1.3 'Hiragino Kaku Gothic ProN',sans-serif;color:#e7ebf2;width:214px;
+    box-shadow:0 18px 44px rgba(0,0,0,.66);transform:rotate(-3deg)}
+  #gjdemo-ghost img{display:block;width:100%;height:auto}
+  #gjdemo-ghost .lb{padding:7px 10px;border-top:1px solid rgba(25,211,89,.5);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .gjdemo-rip{position:fixed;z-index:2147483001;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;
     border:2px solid #19d359;pointer-events:none;animation:gjdemorip .55s ease-out forwards}
   @keyframes gjdemorip{from{transform:scale(.5);opacity:.95}to{transform:scale(2.6);opacity:0}}\`;
   document.head.appendChild(st);
   const c = document.createElement('div'); c.id = 'gjdemo-cap'; c.innerHTML = '<i></i><span></span>';
   const p = document.createElement('div'); p.id = 'gjdemo-ptr';
+  const g = document.createElement('div'); g.id = 'gjdemo-ghost';
   const box = document.createElement('div'); box.id = 'gjdemo';
-  document.body.append(c, p, box);
+  document.body.append(c, p, g, box);
   window.__demo = {
     cap(t){ const e=document.getElementById('gjdemo-cap'); e.querySelector('span').textContent=t||'';
             e.classList.toggle('on', !!t); },
-    move(x,y){ const e=document.getElementById('gjdemo-ptr'); e.classList.add('on'); e.style.left=x+'px'; e.style.top=y+'px'; },
+    move(x,y){ const e=document.getElementById('gjdemo-ptr'); e.classList.add('on'); e.style.left=x+'px'; e.style.top=y+'px';
+               const gh=document.getElementById('gjdemo-ghost');
+               if (gh && gh.style.opacity === '1') { gh.style.left=(x+18)+'px'; gh.style.top=(y+16)+'px'; } },
     hide(){ document.getElementById('gjdemo-ptr').classList.remove('on'); },
+    ghost(t){ const gh=document.getElementById('gjdemo-ghost');
+              gh.innerHTML='<div class="lb"></div>'; gh.querySelector('.lb').textContent=t; gh.style.opacity='1'; },
+    // the dragged card, captured from the actual screen, so the ghost shows the slide itself
+    ghostImg(src,t){ const gh=document.getElementById('gjdemo-ghost');
+              gh.innerHTML='<img><div class="lb"></div>';
+              gh.querySelector('img').src=src; gh.querySelector('.lb').textContent=t||''; gh.style.opacity='1'; },
+    dropGhost(){ document.getElementById('gjdemo-ghost').style.opacity='0'; },
     rip(x,y){ const r=document.createElement('div'); r.className='gjdemo-rip'; r.style.left=x+'px'; r.style.top=y+'px';
               document.body.appendChild(r); setTimeout(()=>r.remove(), 600); }
   };
@@ -106,6 +123,96 @@ async function clickSel(sel, dx, dy) {
   await sleep(420);
 }
 async function moveTo(x, y) { await ex('__demo.move(' + x + ',' + y + ')'); await sleep(430); }
+
+// The drag ghost is a screenshot of the card being dragged, so the thumbnail the
+// user grabbed is what travels with the pointer. capturePage takes a rect, so the
+// card is grabbed straight off the rendered window.
+async function grabGhost(sel, label) {
+  const r = await ex(`(() => { const n = ${sel}; if (!n) return null;
+    const b = n.getBoundingClientRect();
+    return { x: Math.max(0, Math.round(b.left)), y: Math.max(0, Math.round(b.top)),
+             width: Math.round(b.width), height: Math.round(b.height) }; })()`);
+  if (!r || r.width < 4 || r.height < 4) { await ex('__demo.ghost(' + JSON.stringify(label) + ')'); return; }
+  try {
+    const shot = await win.webContents.capturePage(r);
+    const uri = shot.resize({ width: 210 }).toDataURL();
+    await ex('__demo.ghostImg(' + JSON.stringify(uri) + ',' + JSON.stringify(label) + ')');
+  } catch (e) {
+    await ex('__demo.ghost(' + JSON.stringify(label) + ')');
+  }
+}
+
+// Real HTML5 drag & drop: the app listens for dragstart/dragover/drop with a
+// DataTransfer, so the demo fires those very events (not a shortcut through
+// addToTray) and animates the pointer + a drag ghost along the way.
+async function dragToTray(fromSel, label, dropY) {
+  const from = await ex(`(() => { const n = ${fromSel}; if (!n) return null;
+    n.scrollIntoView({block:'center',behavior:'smooth'});
+    const b = n.getBoundingClientRect(); return [b.left+b.width/2, b.top+b.height/2]; })()`);
+  if (!from) return false;
+  await sleep(700);
+  await moveTo(Math.round(from[0]), Math.round(from[1]));
+  await grabGhost(fromSel, label);
+  await ex(`(() => { const n = ${fromSel};
+    const dt = new DataTransfer();
+    n.dispatchEvent(new DragEvent('dragstart', {bubbles:true, cancelable:true, dataTransfer:dt}));
+    window.__dt = dt; })()`);
+  await sleep(320);
+  const tray = await ex('(() => { const b = document.querySelector("#tray").getBoundingClientRect(); return [b.left+b.width/2, b.top, b.bottom]; })()');
+  const ty = dropY == null ? Math.round(tray[1] + 120) : dropY;
+  const steps = 5;
+  for (let i = 1; i <= steps; i++) {
+    const x = Math.round(from[0] + (tray[0] - from[0]) * i / steps);
+    const y = Math.round(from[1] + (ty - from[1]) * i / steps);
+    await ex(`(() => { __demo.move(${x},${y});
+      document.querySelector('#tray').dispatchEvent(new DragEvent('dragover',
+        {bubbles:true, cancelable:true, clientX:${x}, clientY:${y}, dataTransfer:window.__dt})); })()`);
+    await sleep(200);
+  }
+  await sleep(260);
+  await ex(`(() => { const x = ${Math.round(tray[0])}, y = ${ty};
+    document.querySelector('#tray').dispatchEvent(new DragEvent('drop',
+      {bubbles:true, cancelable:true, clientX:x, clientY:y, dataTransfer:window.__dt}));
+    const n = ${fromSel}; if (n) n.dispatchEvent(new DragEvent('dragend', {bubbles:true, dataTransfer:window.__dt}));
+    __demo.dropGhost(); })()`);
+  await sleep(520);
+  return true;
+}
+
+// drag a tray item onto another position inside the tray (reordering)
+async function dragTrayItem(fromIndex, toIndex) {
+  const pos = await ex(`(() => {
+    const its = Array.from(document.querySelectorAll('#tray .titem'));
+    const a = its[${fromIndex}], b = its[${toIndex}];
+    if (!a || !b) return null;
+    const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+    return [ra.left+ra.width/2, ra.top+ra.height/2, rb.left+rb.width/2, rb.top + 6,
+            (a.querySelector('.tlbl')||{}).textContent || ''];
+  })()`);
+  if (!pos) return false;
+  await moveTo(Math.round(pos[0]), Math.round(pos[1]));
+  await grabGhost('document.querySelectorAll("#tray .titem")[' + fromIndex + ']', String(pos[4]).slice(0, 26));
+  await ex(`(() => { const it = document.querySelectorAll('#tray .titem')[${fromIndex}];
+    const dt = new DataTransfer();
+    it.dispatchEvent(new DragEvent('dragstart', {bubbles:true, cancelable:true, dataTransfer:dt}));
+    window.__dt = dt; })()`);
+  const steps = 4;
+  for (let i = 1; i <= steps; i++) {
+    const x = Math.round(pos[0] + (pos[2] - pos[0]) * i / steps);
+    const y = Math.round(pos[1] + (pos[3] - pos[1]) * i / steps);
+    await ex(`(() => { __demo.move(${x},${y});
+      document.querySelector('#tray').dispatchEvent(new DragEvent('dragover',
+        {bubbles:true, cancelable:true, clientX:${x}, clientY:${y}, dataTransfer:window.__dt})); })()`);
+    await sleep(240);
+  }
+  await ex(`(() => { document.querySelector('#tray').dispatchEvent(new DragEvent('drop',
+      {bubbles:true, cancelable:true, clientX:${Math.round(pos[2])}, clientY:${Math.round(pos[3])}, dataTransfer:window.__dt}));
+    const it = document.querySelectorAll('#tray .titem')[${fromIndex}];
+    if (it) it.dispatchEvent(new DragEvent('dragend', {bubbles:true, dataTransfer:window.__dt}));
+    __demo.dropGhost(); })()`);
+  await sleep(600);
+  return true;
+}
 async function ripAt(x, y) { await ex('__demo.rip(' + x + ',' + y + ')'); await sleep(180); }
 
 // ---------------------------------------------------------------- recorder
@@ -619,24 +726,151 @@ scene(15, '15-既存スライド5枚をつないで1ファイルに.mp4', '実�
   await v.close();
 });
 
+// ---------------------------------------------------------------- drag & drop (5 patterns)
+const cardSel = (file, i) =>
+  'document.querySelector(\'.card[data-uid=\' + JSON.stringify(' + JSON.stringify(path.join(SRC, file) + '::' + i) + ') + \']\')';
+const labelOf = (file, i) => ex('(() => { const s = slides[' + JSON.stringify(path.join(SRC, file) + '::' + i) + ']; return s ? s.label : ""; })()');
+async function fillTray(picks) { // setup only — the demonstrated action is the drag itself
+  for (const [f, i] of picks) await ex('addToTray(' + JSON.stringify(path.join(SRC, f) + '::' + i) + ')');
+  await sleep(500);
+}
+const trayCount = () => ex('tray.length');
+
+scene(16, '16-D&D①カードをトレイへドラッグ.mp4', 'D&D 基本', async () => {
+  await caption('カードをつまんで、右の出力トレイへドラッグ＆ドロップします');
+  await sleep(2400);
+  const lbl = await labelOf('01_サービス紹介.html', 0);
+  await dragToTray(cardSel('01_サービス紹介.html', 0), lbl, null);
+  await caption('ドロップした瞬間にトレイへ入り、通し番号が振られます');
+  await sleep(2600);
+  const lbl2 = await labelOf('01_サービス紹介.html', 2);
+  await dragToTray(cardSel('01_サービス紹介.html', 2), lbl2, null);
+  await caption('（＋ボタンやダブルクリックでも同じことができます）');
+  await sleep(2600);
+  await ex('__demo.hide()');
+  await caption('');
+  await sleep(700);
+});
+
+scene(17, '17-D&D②複数デッキから連続でドラッグ.mp4', 'D&D 横断', async () => {
+  await caption('別々のデッキから、1枚ずつ続けてドラッグできます');
+  await sleep(2400);
+  const picks = [['01_サービス紹介.html', 1], ['02_導入の流れ.html', 2],
+    ['資料/03_四半期レビュー.html', 1], ['資料/勉強会/04_HTMLスライド入門.html', 3]];
+  for (const [f, i] of picks) {
+    const lbl = await labelOf(f, i);
+    await dragToTray(cardSel(f, i), lbl, null);
+  }
+  const n = await trayCount();
+  await caption('4つのデッキから集めた' + n + '枚が、拾った順に並びました');
+  await sleep(3000);
+  await ex('__demo.hide()');
+  await caption('');
+  await sleep(700);
+});
+
+scene(18, '18-D&D③トレイ内をドラッグで並べ替え.mp4', 'D&D 並べ替え', async () => {
+  await fillTray([['01_サービス紹介.html', 0], ['02_導入の流れ.html', 1],
+    ['資料/03_四半期レビュー.html', 2], ['資料/勉強会/04_HTMLスライド入門.html', 0]]);
+  await caption('トレイの中もドラッグで並べ替えられます');
+  await sleep(2400);
+  await caption('4番目を先頭へ');
+  await dragTrayItem(3, 0);
+  await sleep(1600);
+  await caption('2番目を最後尾へ');
+  await dragTrayItem(1, 3);
+  await sleep(1800);
+  await caption('この並びが、そのまま出力されるページ順になります');
+  await sleep(2800);
+  await ex('__demo.hide()');
+  await caption('');
+  await sleep(700);
+});
+
+scene(19, '19-D&D④ドロップ位置を指定して割り込ませる.mp4', 'D&D 挿入位置', async () => {
+  await fillTray([['01_サービス紹介.html', 0], ['02_導入の流れ.html', 1], ['資料/03_四半期レビュー.html', 2]]);
+  await caption('末尾に足すだけでなく、好きな位置に割り込ませられます');
+  await sleep(2600);
+  const y = await ex('(() => { const its = document.querySelectorAll("#tray .titem"); const b = its[1].getBoundingClientRect(); return Math.round(b.top + 6); })()');
+  await caption('1番目と2番目のあいだを狙ってドロップ');
+  const lbl = await labelOf('資料/勉強会/04_HTMLスライド入門.html', 1);
+  await dragToTray(cardSel('資料/勉強会/04_HTMLスライド入門.html', 1), lbl, y);
+  await caption('狙った位置に入り、以降の番号が繰り下がります');
+  await sleep(3000);
+  await ex('__demo.hide()');
+  await caption('');
+  await sleep(700);
+});
+
+scene(20, '20-D&D⑤実スライドをD&Dで集めて1ファイルに.mp4', 'D&D 実スライド→出力', async () => {
+  await caption('実物のスライドも、同じようにドラッグで集められます');
+  await sleep(2400);
+  const picks = [['超知能', 0], ['リスキリング', 2], ['GridAIの取り組み', 1], ['セールスデッキ', 2], ['Sakura Chroma', 1]];
+  for (const [sub, i] of picks) {
+    const uid = await uidByName(sub, i);
+    if (!uid) continue;
+    const sel = 'document.querySelector(\'.card[data-uid=\' + JSON.stringify(' + JSON.stringify(uid) + ') + \']\')';
+    const lbl = await ex('(() => { const s = slides[' + JSON.stringify(uid) + ']; return s ? s.label : ""; })()');
+    await dragToTray(sel, lbl, null);
+  }
+  await ex('__demo.hide()');
+  await caption('出自の違う5枚が揃いました。1つのHTMLに書き出します');
+  await sleep(2600);
+  await clickSel('document.querySelector("#deckTitle")');
+  await ex('$("#deckTitle").value = ""');
+  for (const ch of 'D&Dで集めた5枚') {
+    await ex('$("#deckTitle").value += ' + JSON.stringify(ch));
+    await sleep(90);
+  }
+  await point('document.querySelector("#btnExport")');
+  await ex('(() => { const b = document.querySelector("#btnExport"); const r = b.getBoundingClientRect(); __demo.rip(r.left+r.width/2, r.top+r.height/2); })()');
+  await sleep(1400);
+  await ex('__demo.hide()');
+  const payload = await ex('(() => tray.map(t => { const s = slides[t.uid]; return { file:s.file, dir:s.dir, headHTML:s.headHTML, bodyHTML:s.bodyHTML, w:s.w, h:s.h, label:s.label, fit:s.fit }; }))()');
+  const outHtml = path.join(OUT, 'D&Dで集めた5枚.html');
+  fs.writeFileSync(outHtml, core.buildDeckHtml('D&Dで集めた5枚', payload), 'utf8');
+  const mb = (fs.statSync(outHtml).size / 1024 / 1024).toFixed(1);
+  await caption('1ファイル（' + mb + 'MB）に結合されました');
+  await sleep(2400);
+  const v = await openViewer(outHtml);
+  await v.cap('ドラッグで拾った順に、そのままページ送りできます');
+  await sleep(2400);
+  for (let i = 0; i < 4; i++) { await v.next(); await sleep(1900); }
+  await v.close();
+});
+
 // The narration that used to be burned into the frames now lands here, with the
 // playback position of each line.
+// Merges with whatever is already there, so re-recording a few scenes does not
+// wipe the narration of the ones that were not re-run. Entries whose MP4 no
+// longer exists are dropped.
 function writeSubs() {
   if (!SUBS.length) return;
+  const p = path.join(OUT, '説明テキスト.md');
+  const blocks = {};
+  if (fs.existsSync(p)) {
+    for (const part of fs.readFileSync(p, 'utf8').split(/\n## /).slice(1)) {
+      const nl = part.indexOf('\n');
+      blocks[part.slice(0, nl).trim()] = part.slice(nl + 1).replace(/\s+$/, '');
+    }
+  }
+  for (const s of SUBS) {
+    const body = [];
+    if (s.title) body.push('', '*' + s.title + '*');
+    body.push('');
+    if (!s.lines.length) body.push('（説明テキストなし）');
+    else for (const l of s.lines) body.push('- `' + l.at + '` ' + l.text);
+    blocks[s.file] = body.join('\n').replace(/^\n/, '');
+  }
   const md = ['# デモ動画の説明テキスト', '',
     '各MP4の映像には字幕を焼き込んでいません。以下が、そのぶんの説明文です。',
     '時刻は各動画の再生位置。', ''];
-  for (const s of SUBS) {
-    md.push('## ' + s.file);
-    if (s.title) md.push('', '*' + s.title + '*');
-    md.push('');
-    if (!s.lines.length) md.push('（説明テキストなし）');
-    else for (const l of s.lines) md.push('- `' + l.at + '` ' + l.text);
-    md.push('');
-  }
-  const p = path.join(OUT, '説明テキスト.md');
+  const files = Object.keys(blocks)
+    .filter((f) => fs.existsSync(path.join(OUT, f)))
+    .sort((a, b) => a.localeCompare(b, 'ja', { numeric: true }));
+  for (const f of files) md.push('## ' + f, '', blocks[f], '');
   fs.writeFileSync(p, md.join('\n'), 'utf8');
-  console.log('  → ' + path.basename(p) + ' (' + SUBS.reduce((n, s) => n + s.lines.length, 0) + ' 行)');
+  console.log('  → ' + path.basename(p) + '（' + files.length + '本ぶん / 今回更新 ' + SUBS.length + '本）');
 }
 
 // ---------------------------------------------------------------- run

@@ -15,3 +15,6 @@ Thumbs.db
 
 # app output
 *.local.html
+
+# compiled helper (built on demand from tools/mouse-drag.c)
+tools/mouse-drag
