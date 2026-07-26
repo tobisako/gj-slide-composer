@@ -184,6 +184,7 @@ AI編集（変更・削除）を実行するたびに、**スキャンルート�
 | `decos.js` | 装飾オブジェクト42種の生成・散布（vaultの `objlib.py` をJS移植したもの） |
 | `tools/build-designs.py` | スライドデザインガイドの配色JSONから `designs-data.js` を生成（配色の導出・装飾テイストはカタログ生成器と同一） |
 | `tools/check-decos.js` | `decos.js` の描画が `objlib.py` と一致するか検証 |
+| `tools/demo-record.js` / `tools/demo-fixtures.js` | 実アプリを操作して機能デモMP4を収録（デモ用スライドも自動生成） |
 | `renderer/` | UI（サムネイル一覧グリッド / 出力トレイ / D&D / 拡大表示・要素選択・AI編集 / モーダル） |
 | `test/` | 検証用ハーネス（`lightbox-test.js` = AI編集のE2E。`REAL_CLAUDE=1` で実CLI駆動） |
 
@@ -193,6 +194,20 @@ AI編集（変更・削除）を実行するたびに、**スキャンルート�
 2. 各候補を**非表示のBrowserWindow（3並列）**で実際にレンダリングし、スライド要素・見出し・実寸・`<head>` のスタイルを抽出。
 3. 各スライドを、出自の `<head>` スタイル＋ジオメトリ補正CSSで包んだ**分離ドキュメント**として再構成し、`<iframe srcdoc>` でプレビュー。
 4. 出力時は画像を data URI 化して1ファイルに結合し、`deck-stage` 風のページ送りビューアを付けて書き出し。
+
+## デモ動画の収録（任意）
+
+各機能を実際のアプリで操作して録画し、MP4に書き出せる。デモ用のスライドはその場で生成するので、手元のvaultには触れない。
+
+```bash
+npx electron tools/demo-record.js                      # 10本すべて（AI編集は実際に claude -p を呼ぶ）
+npx electron tools/demo-record.js --only 1,3 --no-ai   # 一部だけ／AI実行なし
+npx electron tools/demo-record.js --out /path/to/dir   # 出力先
+```
+
+- 収録中はカーソル・クリックの波紋・字幕を画面に重ねる（capturePage は実カーソルを写さないため）。
+- AIの応答待ちは収録フレームレートを落として、再生時に約3倍速で流れるようにしている。
+- 出力は 1440×900 / H.264。`ffmpeg` が必要。
 
 ## 検証（任意）
 
