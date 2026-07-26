@@ -17,6 +17,9 @@ const arg = (k, d) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] :
 const OUT = arg('--out', path.join(os.homedir(), 'Downloads/gj-html-slide-demo'));
 const ONLY = (arg('--only', '') || '').split(',').filter(Boolean).map(Number);
 const NO_AI = argv.includes('--no-ai');
+// captions are written to 字幕.md instead of being burned into the video;
+// pass --caption to overlay them on the frames as well
+const BURN_CAPTIONS = argv.includes('--caption');
 const SRC = path.join(os.tmpdir(), 'gj-demo-src');
 const WORK = path.join(os.tmpdir(), 'gj-demo-frames');
 const W = 1440, H = 900;
@@ -79,7 +82,17 @@ const OVERLAY = `(() => {
   };
 })()`;
 
-async function caption(t) { await ex('__demo.cap(' + JSON.stringify(t) + ')'); }
+// Captions are logged against the frame counter, so their timecode matches the
+// finished video even where the capture rate was lowered (AI waits).
+let capLog = [];
+function logCaption(t) {
+  if (!t) return;
+  capLog.push({ frame: rec ? rec.n : 0, text: t });
+}
+async function caption(t) {
+  logCaption(t);
+  if (BURN_CAPTIONS) await ex('__demo.cap(' + JSON.stringify(t) + ')');
+}
 async function point(sel, dx, dy) {
   await ex(`(() => { const n = ${sel}; if(!n) return null; const b = n.getBoundingClientRect();
     const x = b.left + b.width/2 + ${dx || 0}, y = b.top + b.height/2 + ${dy || 0};
@@ -97,10 +110,12 @@ async function ripAt(x, y) { await ex('__demo.rip(' + x + ',' + y + ')'); await 
 
 // ---------------------------------------------------------------- recorder
 let rec = null;
+const SUBS = []; // { file, title, lines: [{ at: 'm:ss', text }] }
 function startRec(name, fps) {
   const dir = path.join(WORK, name);
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
+  capLog = [];
   rec = { dir, n: 0, fps: fps || 10, stop: false, done: null };
   rec.done = (async () => {
     while (!rec.stop) {
@@ -116,12 +131,16 @@ function startRec(name, fps) {
   })();
 }
 function recFps(n) { if (rec) rec.fps = n; }
-async function stopRec(file, outFps) {
+async function stopRec(file, outFps, title) {
   if (!rec) return;
   rec.stop = true;
   await rec.done;
   const dir = rec.dir, n = rec.n;
   rec = null;
+  const fps = outFps || 12;
+  const mmss = (s) => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
+  SUBS.push({ file, title, lines: capLog.map((c) => ({ at: mmss(c.frame / fps), text: c.text })) });
+  capLog = [];
   if (!n) { console.log('  (no frames)'); return; }
   const out = path.join(OUT, file);
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(outFps || 12),
@@ -411,29 +430,34 @@ scene(10, '10-1つのHTMLに出力してページ送り.mp4', '出力', async ()
   await caption('画像はdata URIで埋め込み、1ファイルで完結します');
   await sleep(2400);
 
+  const v = await openViewer(outHtml);
+  await v.cap('書き出したHTMLは、そのままページ送りビューアになります');
+  await sleep(2600);
+  for (let i = 0; i < 3; i++) { await v.next(); await sleep(1700); }
+  await v.cap('← → / Space でめくれます。⎙ PDF で1スライド＝1ページ出力');
+  await sleep(2600);
+  await v.prev();
+  await sleep(1400);
+  await v.close();
+});
+
+// open an exported deck in its own window and record that instead
+async function openViewer(file) {
   const viewer = new BrowserWindow({ width: W, height: H, show: true, backgroundColor: '#000' });
   viewer.setContentSize(W, H);
-  await viewer.loadFile(outHtml);
+  await viewer.loadFile(file);
   const prev = win;
-  win = viewer; // record the viewer window from here on
+  win = viewer;
   await sleep(1600);
   const vex = (js) => viewer.webContents.executeJavaScript(js, true);
-  await vex(OVERLAY.replace('document.body.append(c, p, box);', 'document.body.append(c, p, box);'));
-  await vex('__demo.cap("書き出したHTMLは、そのままページ送りビューアになります")');
-  await sleep(2600);
-  for (let i = 0; i < 3; i++) {
-    await vex('document.getElementById("_next").click()');
-    await sleep(1700);
-  }
-  await vex('__demo.cap("← → / Space でめくれます。⎙ PDF で1スライド＝1ページ出力")');
-  await sleep(2600);
-  await vex('document.getElementById("_prev").click()');
-  await sleep(1400);
-  await vex('__demo.cap("")');
-  await sleep(900);
-  win = prev;
-  viewer.destroy();
-});
+  await vex(OVERLAY);
+  return {
+    cap: async (t) => { logCaption(t); if (BURN_CAPTIONS) await vex('__demo.cap(' + JSON.stringify(t) + ')'); },
+    next: () => vex('document.getElementById("_next").click()'),
+    prev: () => vex('document.getElementById("_prev").click()'),
+    close: async () => { await sleep(500); win = prev; viewer.destroy(); }
+  };
+}
 
 // ---------------------------------------------------------------- scenes on the user's own decks (--real)
 async function uidByName(sub, i) {
@@ -549,6 +573,72 @@ scene(14, '14-同じ原稿から多数のバリエーションを作る.mp4', '�
   await sleep(800);
 });
 
+scene(15, '15-既存スライド5枚をつないで1ファイルに.mp4', '実スライド5枚を結合', async () => {
+  await caption('別々のデッキから、使いたい1枚だけを横断的に拾います');
+  await sleep(2600);
+  // one slide from five different real decks
+  const picks = [['超知能', 0], ['リスキリング', 2], ['GridAIの取り組み', 1], ['セールスデッキ', 2], ['Sakura Chroma', 1]];
+  const chosen = [];
+  for (const [sub, i] of picks) {
+    const uid = await uidByName(sub, i);
+    if (!uid) continue;
+    chosen.push(uid);
+    await ex('(() => { const c = document.querySelector(\'.card[data-uid=\' + JSON.stringify(' + JSON.stringify(uid) + ') + \']\'); if (c) c.scrollIntoView({block:"center",behavior:"smooth"}); })()');
+    await sleep(800);
+    const sel = '(() => { const c = document.querySelector(\'.card[data-uid=\' + JSON.stringify(' + JSON.stringify(uid) + ') + \']\'); return c ? c.querySelector(".add") : null; })()';
+    if (await ex('!!' + sel)) await clickSel(sel);
+    await sleep(400);
+  }
+  await caption('出自の違う5枚が、トレイに並びました');
+  await sleep(2600);
+  await clickSel('document.querySelector("#deckTitle")');
+  await ex('$("#deckTitle").value = ""');
+  for (const ch of '既存スライド5枚まとめ') {
+    await ex('$("#deckTitle").value += ' + JSON.stringify(ch));
+    await sleep(90);
+  }
+  await caption('タイトルを付けて「1つのHTMLに出力」');
+  await point('document.querySelector("#btnExport")');
+  await ex('(() => { const b = document.querySelector("#btnExport"); const r = b.getBoundingClientRect(); __demo.rip(r.left+r.width/2, r.top+r.height/2); })()');
+  await sleep(1600);
+  await ex('__demo.hide()');
+
+  const payload = await ex('(() => tray.map(t => { const s = slides[t.uid]; return { file:s.file, dir:s.dir, headHTML:s.headHTML, bodyHTML:s.bodyHTML, w:s.w, h:s.h, label:s.label, fit:s.fit }; }))()');
+  const outHtml = path.join(OUT, '既存スライド5枚まとめ.html');
+  fs.writeFileSync(outHtml, core.buildDeckHtml('既存スライド5枚まとめ', payload), 'utf8');
+  const mb = (fs.statSync(outHtml).size / 1024 / 1024).toFixed(1);
+  await caption('画像もdata URIで埋め込み、この1ファイル（' + mb + 'MB）で完結します');
+  await sleep(2800);
+
+  const v = await openViewer(outHtml);
+  await v.cap('出自の違うスライドが、CSSの干渉なく1本につながっています');
+  await sleep(2600);
+  for (let i = 0; i < 4; i++) { await v.next(); await sleep(2000); }
+  await v.cap('そのままPDFにも書き出せます（1スライド＝1ページ）');
+  await sleep(2400);
+  await v.close();
+});
+
+// The narration that used to be burned into the frames now lands here, with the
+// playback position of each line.
+function writeSubs() {
+  if (!SUBS.length) return;
+  const md = ['# デモ動画の説明テキスト', '',
+    '各MP4の映像には字幕を焼き込んでいません。以下が、そのぶんの説明文です。',
+    '時刻は各動画の再生位置。', ''];
+  for (const s of SUBS) {
+    md.push('## ' + s.file);
+    if (s.title) md.push('', '*' + s.title + '*');
+    md.push('');
+    if (!s.lines.length) md.push('（説明テキストなし）');
+    else for (const l of s.lines) md.push('- `' + l.at + '` ' + l.text);
+    md.push('');
+  }
+  const p = path.join(OUT, '説明テキスト.md');
+  fs.writeFileSync(p, md.join('\n'), 'utf8');
+  console.log('  → ' + path.basename(p) + ' (' + SUBS.reduce((n, s) => n + s.lines.length, 0) + ' 行)');
+}
+
 // ---------------------------------------------------------------- run
 app.whenReady().then(async () => {
   try {
@@ -568,8 +658,9 @@ app.whenReady().then(async () => {
       await sleep(500);
       try { await s.fn(); }
       catch (e) { console.error('  scene failed: ' + ((e && e.stack) || e)); }
-      await stopRec(s.file, 12);
+      await stopRec(s.file, 12, s.title);
     }
+    writeSubs();
     console.log('DONE → ' + OUT);
   } catch (e) {
     console.error('RECORDER FAILED:', (e && e.stack) || e);
